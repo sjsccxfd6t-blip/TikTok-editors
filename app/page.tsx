@@ -1,65 +1,82 @@
-import Image from "next/image";
+'use client';
+
+import { useEffect, useState } from 'react';
+import { auth, db, signInWithGoogle } from '../firebase';
+import { onAuthStateChanged, signOut } from 'firebase/auth';
+import {
+  collection, query, orderBy, onSnapshot,
+  doc, updateDoc, increment, getDoc, setDoc, serverTimestamp
+} from 'firebase/firestore';
+
+type Editor = { id: string; name: string; link?: string; votes: number };
 
 export default function Home() {
+  const [user, setUser] = useState<any>(null);
+  const [editors, setEditors] = useState<Editor[]>([]);
+
+  useEffect(() => {
+    const unsub = onAuthStateChanged(auth, u => setUser(u));
+    return () => unsub();
+  }, []);
+
+  useEffect(() => {
+    const q = query(collection(db, 'editors'), orderBy('votes', 'desc'));
+    const unsub = onSnapshot(q, snap => {
+      const list = snap.docs.map(d => ({ id: d.id, ...(d.data() as any) })) as Editor[];
+      setEditors(list);
+    });
+    return () => unsub();
+  }, []);
+
+  async function vote(editorId: string) {
+    if (!user) return alert('Please sign in to vote.');
+    const voteKey = `${user.uid}_${editorId}`;
+    const voteDoc = doc(db, 'votes', voteKey);
+    const exists = await getDoc(voteDoc);
+    if (exists.exists()) return alert('You already voted for this editor.');
+
+    await updateDoc(doc(db, 'editors', editorId), { votes: increment(1) });
+    await setDoc(voteDoc, { userId: user.uid, editorId, createdAt: serverTimestamp() });
+  }
+
   return (
-    <div className="flex min-h-screen items-center justify-center bg-zinc-50 font-sans dark:bg-black">
-      <main className="flex min-h-screen w-full max-w-3xl flex-col items-center justify-between py-32 px-16 bg-white dark:bg-black sm:items-start">
-        <Image
-          className="dark:invert"
-          src="/next.svg"
-          alt="Next.js logo"
-          width={100}
-          height={20}
-          priority
-        />
-        <div className="flex flex-col items-center gap-6 text-center sm:items-start sm:text-left">
-          <h1 className="max-w-xs text-3xl font-semibold leading-10 tracking-tight text-black dark:text-zinc-50">
-            To get started, edit the page.tsx file.
-          </h1>
-          <p className="max-w-md text-lg leading-8 text-zinc-600 dark:text-zinc-400">
-            Looking for a starting point or more instructions? Head over to{" "}
-            <a
-              href="https://vercel.com/templates?framework=next.js&utm_source=create-next-app&utm_medium=appdir-template-tw&utm_campaign=create-next-app"
-              className="font-medium text-zinc-950 dark:text-zinc-50"
-            >
-              Templates
-            </a>{" "}
-            or the{" "}
-            <a
-              href="https://nextjs.org/learn?utm_source=create-next-app&utm_medium=appdir-template-tw&utm_campaign=create-next-app"
-              className="font-medium text-zinc-950 dark:text-zinc-50"
-            >
-              Learning
-            </a>{" "}
-            center.
-          </p>
-        </div>
-        <div className="flex flex-col gap-4 text-base font-medium sm:flex-row">
-          <a
-            className="flex h-12 w-full items-center justify-center gap-2 rounded-full bg-foreground px-5 text-background transition-colors hover:bg-[#383838] dark:hover:bg-[#ccc] md:w-[158px]"
-            href="https://vercel.com/new?utm_source=create-next-app&utm_medium=appdir-template-tw&utm_campaign=create-next-app"
-            target="_blank"
-            rel="noopener noreferrer"
+    <main className="min-h-screen bg-gray-900 text-white p-8 max-w-2xl mx-auto">
+      <h1 className="text-4xl font-bold mb-2 text-center">🔥 TikTok Editor Ranking</h1>
+      <p className="text-center mb-6">Sign in to vote. Highest votes rank first.</p>
+
+      {!user ? (
+        <div className="flex justify-center mb-6">
+          <button
+            onClick={signInWithGoogle}
+            className="bg-blue-600 hover:bg-blue-700 px-4 py-2 rounded font-semibold"
           >
-            <Image
-              className="dark:invert"
-              src="/vercel.svg"
-              alt="Vercel logomark"
-              width={16}
-              height={16}
-            />
-            Deploy Now
-          </a>
-          <a
-            className="flex h-12 w-full items-center justify-center rounded-full border border-solid border-black/[.08] px-5 transition-colors hover:border-transparent hover:bg-black/[.04] dark:border-white/[.145] dark:hover:bg-[#1a1a1a] md:w-[158px]"
-            href="https://nextjs.org/docs?utm_source=create-next-app&utm_medium=appdir-template-tw&utm_campaign=create-next-app"
-            target="_blank"
-            rel="noopener noreferrer"
-          >
-            Documentation
-          </a>
+            Sign in with Google
+          </button>
         </div>
-      </main>
-    </div>
+      ) : (
+        <div className="flex items-center justify-between mb-6">
+          <p className="text-sm">Signed in as <b>{user.displayName}</b></p>
+          <button onClick={() => signOut(auth)} className="text-sm underline text-red-400">Sign out</button>
+        </div>
+      )}
+
+      <a href="/submit" className="block text-center bg-green-600 hover:bg-green-700 px-4 py-2 rounded font-semibold mb-6">
+        ➕ Submit an Editor
+      </a>
+
+      <ul className="space-y-3">
+        {editors.map((e, i) => (
+          <li key={e.id} className="flex items-center justify-between bg-gray-800 rounded px-4 py-3">
+            <div>
+              <p className="font-bold">{i + 1}. {e.name}</p>
+              <p className="text-sm text-gray-400">Votes: {e.votes}{e.link ? ` • ${e.link}` : ''}</p>
+            </div>
+            <button onClick={() => vote(e.id)} className="bg-blue-600 hover:bg-blue-700 px-3 py-1 rounded font-semibold">
+              Vote 🔥
+            </button>
+          </li>
+        ))}
+      </ul>
+    </main>
   );
 }
